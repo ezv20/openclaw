@@ -76,6 +76,10 @@ export async function expectAugmentedCodexCatalog(
     context: {
       env: NodeJS.ProcessEnv;
       entries: typeof openaiCodexCatalogEntries;
+      resolveProviderApiKey: (providerId: string) => {
+        apiKey: string | undefined;
+        discoveryApiKey?: string;
+      };
     };
   }) => Promise<unknown>,
 ) {
@@ -84,6 +88,7 @@ export async function expectAugmentedCodexCatalog(
     context: {
       env: process.env,
       entries: openaiCodexCatalogEntries,
+      resolveProviderApiKey: () => ({ apiKey: undefined }),
     },
   })) as Array<Record<string, unknown>>;
   expect(result).toHaveLength(expectedAugmentedOpenaiCodexCatalogEntries.length);

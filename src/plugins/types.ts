@@ -804,6 +804,11 @@ export type ProviderAugmentModelCatalogContext = {
   workspaceDir?: string;
   env: NodeJS.ProcessEnv;
   entries: ModelCatalogEntry[];
+  /** Resolve the API key for a given provider, same as ProviderCatalogContext.resolveProviderApiKey. */
+  resolveProviderApiKey: (providerId: string) => {
+    apiKey: string | undefined;
+    discoveryApiKey?: string;
+  };
 };
 
 /**

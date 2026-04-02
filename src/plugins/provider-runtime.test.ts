@@ -1126,6 +1126,7 @@ describe("provider-runtime", () => {
             { provider: "openai", id: "gpt-5-nano", name: "GPT-5 nano" },
             { provider: "openai-codex", id: "gpt-5.4", name: "GPT-5.4" },
           ],
+          resolveProviderApiKey: () => ({ apiKey: undefined }),
         },
       }),
     ).resolves.toEqual(expectedAugmentedOpenaiCodexCatalogEntries);

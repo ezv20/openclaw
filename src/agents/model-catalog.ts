@@ -2,7 +2,9 @@ import { type OpenClawConfig, loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { augmentModelCatalogWithProviderPlugins } from "../plugins/provider-runtime.runtime.js";
 import { resolveOpenClawAgentDir } from "./agent-paths.js";
+import { ensureAuthProfileStore } from "./auth-profiles.runtime.js";
 import { ensureOpenClawModelsJson } from "./models-config.js";
+import { createProviderApiKeyResolver } from "./models-config.providers.secrets.js";
 import { normalizeProviderId } from "./provider-id.js";
 
 const log = createSubsystemLogger("model-catalog");
@@ -238,6 +240,8 @@ export async function loadModelCatalog(params?: {
       }
       mergeConfiguredOptInProviderModels({ config: cfg, models });
       logStage("configured-models-merged", `entries=${models.length}`);
+      const authStore = ensureAuthProfileStore(agentDir);
+      const resolveProviderApiKey = createProviderApiKeyResolver(process.env, authStore, cfg);
       const supplemental = await augmentModelCatalogWithProviderPlugins({
         config: cfg,
         env: process.env,
@@ -246,6 +250,7 @@ export async function loadModelCatalog(params?: {
           agentDir,
           env: process.env,
           entries: [...models],
+          resolveProviderApiKey,
         },
       });
       if (supplemental.length > 0) {

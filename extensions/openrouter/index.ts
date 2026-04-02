@@ -1,6 +1,7 @@
 import type { StreamFn } from "@mariozechner/pi-agent-core";
 import {
   definePluginEntry,
+  type ProviderAugmentModelCatalogContext,
   type ProviderResolveDynamicModelContext,
   type ProviderRuntimeModel,
 } from "openclaw/plugin-sdk/plugin-entry";
@@ -27,12 +28,31 @@ const OPENROUTER_CACHE_TTL_MODEL_PREFIXES = [
   "zai/",
 ] as const;
 
+const OPENROUTER_MODEL_ID_PREFIX = "openrouter/";
+
+/**
+ * Strip the openrouter/ prefix from a model ID if present.
+ *
+ * OpenRouter API model IDs use bare provider/model format (e.g.,
+ * `arcee-ai/trinity-large-thinking`), not the local `openrouter/` prefix.
+ * The cache keys also use bare IDs.
+ */
+function stripOpenRouterPrefix(modelId: string): string {
+  return modelId.toLowerCase().startsWith(OPENROUTER_MODEL_ID_PREFIX)
+    ? modelId.slice(OPENROUTER_MODEL_ID_PREFIX.length)
+    : modelId;
+}
+
 function buildDynamicOpenRouterModel(
   ctx: ProviderResolveDynamicModelContext,
 ): ProviderRuntimeModel {
-  const capabilities = getOpenRouterModelCapabilities(ctx.modelId);
+  // Strip openrouter/ prefix for cache lookup and API dispatch.
+  // Cache keys are bare IDs (e.g. "arcee-ai/trinity-large-thinking"),
+  // and OpenRouter API expects bare IDs too.
+  const bareModelId = stripOpenRouterPrefix(ctx.modelId);
+  const capabilities = getOpenRouterModelCapabilities(bareModelId);
   return {
-    id: ctx.modelId,
+    id: bareModelId,
     name: capabilities?.name ?? ctx.modelId,
     api: "openai-completions",
     provider: PROVIDER_ID,
@@ -72,6 +92,25 @@ function injectOpenRouterRouting(
 
 function isOpenRouterCacheTtlModel(modelId: string): boolean {
   return OPENROUTER_CACHE_TTL_MODEL_PREFIXES.some((prefix) => modelId.startsWith(prefix));
+}
+
+/**
+ * Fetch the live model list from OpenRouter API.
+ * Returns bare model IDs (e.g. "arcee-ai/trinity-large-thinking").
+ */
+async function fetchLiveOpenRouterModels(apiKey: string): Promise<string[]> {
+  const response = await fetch(`${OPENROUTER_BASE_URL}/models`, {
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`OpenRouter /models API failed: ${response.status} ${response.statusText}`);
+  }
+  const data = (await response.json()) as { data?: Array<{ id?: string }> };
+  return (data.data ?? [])
+    .map((m) => m.id)
+    .filter((id): id is string => typeof id === "string" && id.length > 0);
 }
 
 export default definePluginEntry({
@@ -131,6 +170,14 @@ export default definePluginEntry({
         geminiThoughtSignatureModelHints: ["gemini"],
       },
       isModernModelRef: () => true,
+      resolveDefaultThinkingLevel: (ctx) => {
+        // Arcee models require reasoning — use minimal effort so the reasoning
+        // object is always present in the payload without extra latency cost.
+        if (ctx.modelId.startsWith("arcee-ai/")) {
+          return "minimal";
+        }
+        return null;
+      },
       wrapStreamFn: (ctx) => {
         let streamFn = ctx.streamFn;
         const providerRouting =
@@ -148,6 +195,24 @@ export default definePluginEntry({
         return streamFn;
       },
       isCacheTtlEligible: (ctx) => isOpenRouterCacheTtlModel(ctx.modelId),
+      augmentModelCatalog: async (ctx) => {
+        const resolved = ctx.resolveProviderApiKey("openrouter");
+        const apiKey = resolved?.apiKey ?? resolved?.discoveryApiKey;
+        if (!apiKey) {
+          return null;
+        }
+        let modelIds: string[];
+        try {
+          modelIds = await fetchLiveOpenRouterModels(apiKey);
+        } catch {
+          return null;
+        }
+        return modelIds.map((id) => ({
+          id,
+          name: id,
+          provider: PROVIDER_ID,
+        }));
+      },
     });
     api.registerMediaUnderstandingProvider(openrouterMediaUnderstandingProvider);
   },
