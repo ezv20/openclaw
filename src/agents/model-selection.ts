@@ -1,5 +1,6 @@
 import { resolveThinkingDefaultForModel } from "../auto-reply/thinking.shared.js";
 import type { OpenClawConfig } from "../config/config.js";
+import { resolveProviderDefaultThinkingLevel } from "../plugins/provider-runtime.js";
 import {
   resolveAgentModelFallbackValues,
   resolveAgentModelPrimaryValue,
@@ -705,6 +706,7 @@ export function resolveThinkingDefault(params: {
   provider: string;
   model: string;
   catalog?: ModelCatalogEntry[];
+  workspaceDir?: string;
 }): ThinkLevel {
   const _normalizedProvider = normalizeProviderId(params.provider);
   const _modelLower = params.model.toLowerCase();
@@ -728,6 +730,23 @@ export function resolveThinkingDefault(params: {
   const configured = params.cfg.agents?.defaults?.thinkingDefault;
   if (configured) {
     return configured;
+  }
+  // Ask the provider plugin first — it knows model-family requirements
+  // (e.g. Arcee models require minimal reasoning).
+  const providerDefault = resolveProviderDefaultThinkingLevel({
+    provider: params.provider,
+    config: params.cfg,
+    workspaceDir: params.workspaceDir,
+    context: {
+      provider: params.provider,
+      modelId: params.model,
+      reasoning: params.catalog?.find(
+        (e) => e.provider === params.provider && e.id === params.model,
+      )?.reasoning,
+    },
+  });
+  if (providerDefault != null) {
+    return providerDefault;
   }
   return resolveThinkingDefaultForModel({
     provider: params.provider,

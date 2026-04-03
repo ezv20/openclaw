@@ -679,6 +679,7 @@ async function agentCommandInternal(
         provider,
         model,
         catalog: catalogForThinking,
+        workspaceDir,
       });
     }
     if (resolvedThinkLevel === "xhigh" && !supportsXHighThinking(provider, model)) {
